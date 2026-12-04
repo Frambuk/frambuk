@@ -78,7 +78,36 @@ function buildSiteMenu() {
 
 /* ---------- Open / close the mobile menu ---------- */
 
+function measureHeader() {
+
+  const header = document.querySelector("header");
+
+  if (!header) {
+    return;
+  }
+
+  const bottom = Math.max(0, Math.round(header.getBoundingClientRect().bottom));
+
+  document.documentElement.style.setProperty("--frambuk-header-h", bottom + "px");
+
+  /* detect a dark header so the desktop menu text stays readable */
+  const m = (getComputedStyle(header).backgroundColor || "")
+    .match(/rgba?\(([^)]+)\)/);
+
+  if (m) {
+    const p = m[1].split(",").map(Number);
+    const alpha = p.length > 3 ? p[3] : 1;
+    const lum = 0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2];
+    header.classList.toggle("header-dark", alpha > 0.3 && lum < 110);
+  }
+
+}
+
 function setMenuOpen(open) {
+
+  if (open) {
+    measureHeader();
+  }
 
   const menu = document.getElementById("menu");
   const burger = document.querySelector(".hamburger");
@@ -150,7 +179,7 @@ function updateActiveNav() {
 
 /* ---------- Toast messages (replace blocking alert() popups) ---------- */
 
-function showToast(message, type, duration) {
+function frambukToast(message, type, duration) {
 
   let box = document.getElementById("frambukToasts");
 
@@ -178,6 +207,12 @@ function showToast(message, type, duration) {
 }
 
 
+/* some tool pages have their own showToast(); only fill the gap if missing */
+if (typeof window.showToast !== "function") {
+  window.showToast = frambukToast;
+}
+
+
 /* ---------- Clear Cache & Reload ----------
    Clears browser caches, service workers and session data,
    re-downloads this page's CSS / JS / images, then reloads.
@@ -192,7 +227,7 @@ async function clearCacheAndReload() {
 
   window.__frambukReloading = true;
   closeMenu();
-  showToast("🔄 Clearing cache and reloading…", "info", 5000);
+  frambukToast("🔄 Clearing cache and reloading…", "info", 5000);
 
   try {
     if ("caches" in window) {
@@ -268,6 +303,7 @@ function setupBackToTop() {
 document.addEventListener("DOMContentLoaded", function () {
 
   buildSiteMenu();
+  measureHeader();
 
   const menu = document.getElementById("menu");
   const burger = document.querySelector(".hamburger");
@@ -344,6 +380,7 @@ document.addEventListener("DOMContentLoaded", function () {
   });
 
   window.addEventListener("resize", function () {
+    measureHeader();
     if (window.innerWidth >= MENU_DESKTOP_MIN) {
       closeMenu();
     }
@@ -389,7 +426,7 @@ document.addEventListener("DOMContentLoaded", function () {
       null, "",
       window.location.pathname + (query ? "?" + query : "") + window.location.hash
     );
-    showToast("✅ Cache cleared. You're on the latest version.", "success", 3500);
+    frambukToast("✅ Cache cleared. You're on the latest version.", "success", 3500);
   }
 
 });
@@ -679,7 +716,7 @@ function addCart(name, price) {
   }
 
 
-  showToast(
+  frambukToast(
     "🛒 " + cleanName +
     " added to cart",
     "success"
@@ -734,7 +771,7 @@ function checkoutWhatsApp() {
 
   if (cart.length === 0) {
 
-    showToast(
+    frambukToast(
       "Your cart is empty.",
       "error"
     );
@@ -3081,7 +3118,7 @@ function copyBankDetail(text) {
 
   if (!navigator.clipboard) {
 
-    showToast(
+    frambukToast(
       "Clipboard not supported. Please copy manually.",
       "error"
     );
@@ -3096,7 +3133,7 @@ function copyBankDetail(text) {
     .then(
       function () {
 
-        showToast(
+        frambukToast(
           "✅ Copied: " +
           text,
           "success",
@@ -3108,7 +3145,7 @@ function copyBankDetail(text) {
     .catch(
       function () {
 
-        showToast(
+        frambukToast(
           "❌ Failed to copy. Please try again.",
           "error"
         );
