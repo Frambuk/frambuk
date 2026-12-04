@@ -181,8 +181,10 @@ th{font-size:13px}td:first-child{text-align:left;font-weight:700;background:#fac
    <div class="panel-head">
     <div><h2>📝 Text Studio</h2><div class="sub">Type or paste your text below.</div></div>
     <div class="toolbar">
-     <button class="btn-main" onclick="cleanText()">🧹 Clean Text</button>
+     <button class="btn-main" onclick="toggleCleanPanel()">🧹 Clean Text</button>
      <button class="btn-dark" onclick="removeVerticalSpaces()">↕ Remove Blank Lines</button>
+     <button class="btn-blue" onclick="addLineAfterSentences()">↵ New Line After Each Sentence</button>
+     <button class="btn-dark" onclick="frUndo()">↶ Undo Last Action</button>
      <button class="btn-main" onclick="toggleFindPanel()">🔍 Find &amp; Replace</button>
      <button class="btn-green" onclick="copyText()">⧉ Copy</button>
      <button class="btn-white" onclick="pasteText()">📋 Paste Copied Text</button>
@@ -213,6 +215,27 @@ th{font-size:13px}td:first-child{text-align:left;font-weight:700;background:#fac
      <button class="btn-dark" onclick="frUndo()">↶ Undo</button>
     </div>
    </div>
+   <section class="clean-panel" id="cleanPanel" aria-labelledby="cleanPanelTitle" hidden>
+    <div class="clean-panel-head"><div><h3 id="cleanPanelTitle">🧹 Choose what to clean</h3><p>Choose quick options or add your own words, marks, signs or patterns. Changes happen only when you click Apply cleanup.</p></div><button type="button" class="clean-close" onclick="toggleCleanPanel(false)" aria-label="Close">✕</button></div>
+    <div class="clean-presets">
+     <label class="clean-option"><input type="checkbox" id="cleanMarkdownBold"> Remove Markdown bold markers <code>**</code></label>
+     <label class="clean-option"><input type="checkbox" id="cleanMarkdownItalic"> Remove Markdown italic markers <code>*</code> and <code>_</code></label>
+     <label class="clean-option"><input type="checkbox" id="cleanSlashes"> Remove forward slashes <code>/</code></label>
+     <label class="clean-option"><input type="checkbox" id="cleanNumbering"> Remove line numbering <code>1.</code>, <code>2.</code>, <code>3.</code>…</label>
+     <label class="clean-option"><input type="checkbox" id="cleanEmojis" checked> Remove emojis</label>
+     <label class="clean-option"><input type="checkbox" id="cleanNonAscii"> Remove non-English/Unicode marks</label>
+     <label class="clean-option"><input type="checkbox" id="cleanExtraSpaces" checked> Tidy excessive spaces and blank lines</label>
+    </div>
+    <div class="clean-custom">
+     <label for="cleanCustomInput">Add anything else to remove</label>
+     <div class="clean-custom-row"><input id="cleanCustomInput" type="text" class="clean-custom-input" placeholder='e.g. "Script:", "Dr.", "™", "—", "1."' autocomplete="off"><button type="button" class="btn-blue" onclick="addCleanToken()">＋ Add</button></div>
+     <p class="clean-help">Add one item at a time. Add abbreviations, symbols, punctuation, numbers or whole phrases. Switch items on/off or remove them.</p>
+     <div id="cleanTokenList" class="clean-token-list" aria-live="polite"></div>
+    </div>
+    <div class="clean-advanced"><label class="clean-option"><input type="checkbox" id="cleanRegexMode"> Treat custom items as regular expressions (advanced)</label><span class="clean-help">Off by default: custom items are matched exactly, so punctuation is safe.</span></div>
+    <div class="clean-actions"><button type="button" class="btn-dark" onclick="resetCleanOptions()">↺ Reset options</button><button type="button" class="btn-green" onclick="applyTextCleanup()">✓ Apply cleanup</button></div>
+    <div id="cleanPreview" class="clean-preview" aria-live="polite">Select cleanup options, then apply them to your text.</div>
+   </section>
    <textarea id="textInput" placeholder="Start typing or paste your text here... Click any symbol below to insert it at the cursor position."></textarea>
    <div class="stats">
     <div class="card"><h3 id="words">0</h3><p>Words</p></div>
@@ -829,17 +852,106 @@ function updateCounts(){
 }
 textInput.addEventListener("input",updateCounts);
 
-function cleanText(){
- let text=textInput.value;
- text=text.replace(/([\u2700-\u27BF]|[\uE000-\uF8FF]|\uD83C[\uDC00-\uDFFF]|\uD83D[\uDC00-\uDFFF]|\uD83E[\uDD00-\uDFFF])/g,'');
- text=text.replace(/\n{3,}/g,'\n\n');
- text=text.replace(/[^\x00-\x7F\n\r\t]+/g,'');
- textInput.value=text;updateCounts();showToast("Text cleaned");
+/* ===== Smart, user-configurable text cleanup ===== */
+const cleanPanel=document.getElementById("cleanPanel");
+const cleanCustomInput=document.getElementById("cleanCustomInput");
+const cleanTokenList=document.getElementById("cleanTokenList");
+let cleanTokens=[];
+function toggleCleanPanel(force){
+ const open=typeof force==="boolean"?force:cleanPanel.hidden;
+ cleanPanel.hidden=!open;
+ if(open){renderCleanTokens();updateCleanPreview();cleanCustomInput.focus();}
 }
+function addCleanToken(){
+ const value=cleanCustomInput.value;
+ if(!value.trim()){cleanCustomInput.focus();showToast("Type a word, mark or sign to add");return;}
+ if(cleanTokens.some(t=>t.value===value)){showToast("That item is already in your list");return;}
+ cleanTokens.push({value,enabled:true});cleanCustomInput.value="";renderCleanTokens();updateCleanPreview();cleanCustomInput.focus();
+}
+function renderCleanTokens(){
+ if(!cleanTokens.length){cleanTokenList.innerHTML='<span class="clean-empty">Your custom cleanup list is empty.</span>';return;}
+ cleanTokenList.innerHTML=cleanTokens.map((t,i)=>'<div class="clean-token"><label><input type="checkbox" '+(t.enabled?'checked':'')+' onchange="setCleanToken('+i+',this.checked)"><span class="clean-token-value"></span></label><button type="button" aria-label="Remove item" onclick="removeCleanToken('+i+')">×</button></div>').join("");
+ cleanTokenList.querySelectorAll(".clean-token-value").forEach((el,i)=>el.textContent=cleanTokens[i].value);
+}
+function setCleanToken(i,on){if(cleanTokens[i])cleanTokens[i].enabled=on;updateCleanPreview();}
+function removeCleanToken(i){cleanTokens.splice(i,1);renderCleanTokens();updateCleanPreview();}
+function resetCleanOptions(){
+ ["cleanMarkdownBold","cleanMarkdownItalic","cleanSlashes","cleanNumbering","cleanNonAscii","cleanRegexMode"].forEach(id=>document.getElementById(id).checked=false);
+ document.getElementById("cleanEmojis").checked=true;document.getElementById("cleanExtraSpaces").checked=true;
+ cleanTokens=[];renderCleanTokens();updateCleanPreview();showToast("Cleanup options reset");
+}
+function buildCleanResult(source){
+ let text=source,operations=0;
+ const strip=(re,replacement="")=>{
+  const matches=text.match(re);
+  if(matches&&matches.length){operations+=matches.length;text=text.replace(re,replacement);}
+ };
+ if(document.getElementById("cleanMarkdownBold").checked)strip(/\*\*/g);
+ if(document.getElementById("cleanMarkdownItalic").checked)strip(/[*_]/g);
+ if(document.getElementById("cleanSlashes").checked)strip(/\//g);
+ if(document.getElementById("cleanNumbering").checked)strip(/(^|\n)[ \t]*\d+[.)、]\s*/g);
+ if(document.getElementById("cleanEmojis").checked)strip(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}]/gu);
+ if(document.getElementById("cleanNonAscii").checked)strip(/[^\x00-\x7F\n\r\t]/g);
+ const regexMode=document.getElementById("cleanRegexMode").checked;
+ cleanTokens.filter(t=>t.enabled&&t.value.length).forEach(t=>{
+  const pattern=regexMode?t.value:t.value.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+  let re;try{re=new RegExp(pattern,"g");}catch(e){throw new Error("Invalid regular expression: "+t.value);}
+  strip(re);
+ });
+ if(document.getElementById("cleanExtraSpaces").checked){
+  const before=text;text=text.replace(/[ \t]{2,}/g," ").replace(/\n[ \t]+/g,"\n").replace(/[ \t]+\n/g,"\n").replace(/\n{3,}/g,"\n\n");
+  if(before!==text)operations++;
+ }
+ return {text,operations};
+}
+function updateCleanPreview(){
+ if(cleanPanel.hidden)return;
+ const el=document.getElementById("cleanPreview");
+ try{const r=buildCleanResult(textInput.value);el.textContent=r.text===textInput.value?"No matching items found yet.":r.operations+" cleanup operation(s) detected. Original text is unchanged until applied.";el.classList.toggle("has-changes",r.text!==textInput.value);}
+ catch(e){el.textContent=e.message;el.classList.remove("has-changes");}
+}
+function applyTextCleanup(){
+ try{
+  const r=buildCleanResult(textInput.value);
+  if(r.text===textInput.value){showToast("No matching items found to clean");return;}
+  frSnapshot();
+  textInput.value=r.text;updateCounts();
+  if(typeof frUpdateCount==="function"&&frPanel.classList.contains("open"))frUpdateCount();
+  showToast("Text cleaned successfully");updateCleanPreview();
+ }catch(e){showToast(e.message);}
+}
+function cleanText(){toggleCleanPanel(true);}
+cleanCustomInput.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();addCleanToken();}});
+cleanPanel.querySelectorAll('input[type="checkbox"]').forEach(el=>el.addEventListener("change",updateCleanPreview));
+function addLineAfterSentences(){
+ const original=textInput.value;
+ if(!original.trim()){showToast("Enter some text first");return;}
+
+ // Every click adds one additional line break after sentence-ending full stops.
+ const updated=original.replace(/([.])([ \t]*)(\r?\n*)[ \t]*(?=\S)/g,
+  function(match, period, spaces, breaks){
+   const existingBreaks=(breaks.match(/\n/g)||[]).length;
+   return period+"\n".repeat(existingBreaks+1);
+  });
+
+ if(updated===original){showToast("No sentence-ending full stops found");return;}
+ frSnapshot();
+ textInput.value=updated;
+ updateCounts();
+ if(typeof frUpdateCount==="function"&&frPanel.classList.contains("open"))frUpdateCount();
+ showToast("Added a new line after each sentence");
+}
+
 function removeVerticalSpaces(){
- textInput.value=textInput.value.replace(/\r\n/g,"\n").split("\n").filter(line=>line.trim()!=="").join("\n");
- updateCounts();showToast("Blank lines removed");
+ const original=textInput.value;
+ const updated=original.replace(/\r\n/g,"\n").split("\n").filter(line=>line.trim()!=="").join("\n");
+ if(updated===original){showToast("No blank lines to remove");return;}
+ frSnapshot();
+ textInput.value=updated;
+ updateCounts();
+ showToast("Blank lines removed");
 }
+
 async function copyText(){
  if(!textInput.value){showToast("Nothing to copy");return}
  try{await navigator.clipboard.writeText(textInput.value);showToast("Text copied")}
@@ -850,6 +962,7 @@ async function pasteText(){
   const clip=await navigator.clipboard.readText();
   if(!clip){showToast("Clipboard is empty");return}
   const start=textInput.selectionStart,end=textInput.selectionEnd;
+  frSnapshot();
   textInput.value=textInput.value.slice(0,start)+clip+textInput.value.slice(end);
   textInput.focus();
   textInput.selectionStart=textInput.selectionEnd=start+clip.length;
@@ -869,6 +982,7 @@ function selectAllText(){
 }
 function insertSymbol(symbol,el){
  const start=textInput.selectionStart,end=textInput.selectionEnd;
+ frSnapshot();
  textInput.value=textInput.value.slice(0,start)+symbol+textInput.value.slice(end);
  textInput.focus();textInput.selectionStart=textInput.selectionEnd=start+symbol.length;
  updateCounts();
