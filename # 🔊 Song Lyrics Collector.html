@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Song Lyrics Collector</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+ :root{--bg:#f6f7fb;--card:#fff;--ink:#1c2230;--mute:#667;--acc:#2f5fd0;--bad:#c0392b;--line:#dde1ea}
+ *{box-sizing:border-box}
+ body{margin:0;font:15px/1.45 system-ui,Segoe UI,Arial,sans-serif;background:var(--bg);color:var(--ink)}
+ main{max-width:900px;margin:0 auto;padding:16px}
+ h1{font-size:22px;margin:8px 0}
+ .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin:12px 0}
+ .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+ label{display:block;font-weight:600;font-size:13px;margin-bottom:4px}
+ input,select,textarea,button{font:inherit}
+ input[type=text],input[type=number],select,textarea{width:100%;padding:8px;border:1px solid var(--line);border-radius:6px}
+ textarea{min-height:90px}
+ button{padding:9px 14px;border:0;border-radius:6px;background:var(--acc);color:#fff;cursor:pointer}
+ button.sec{background:#e8ecf6;color:var(--ink)}
+ button:disabled{opacity:.5;cursor:default}
+ .chips label{display:inline-flex;align-items:center;gap:5px;font-weight:400;margin:0 12px 6px 0}
+ .note{font-size:13px;color:var(--mute)}
+ .warn{background:#fff7e0;border:1px solid #f0d98a;border-radius:8px;padding:10px;font-size:13px}
+ ul{list-style:none;margin:0;padding:0}
+ li{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 4px;border-bottom:1px solid var(--line)}
+ li .v{padding:4px 10px;font-size:13px}
+ pre.lyr{width:100%;white-space:pre-wrap;background:#f3f5fa;border-radius:6px;padding:10px;max-height:300px;overflow:auto;margin:4px 0;font:inherit}
+ li .t{flex:1;word-break:break-word}
+ li .src{font-size:12px;color:var(--mute)}
+ li .x{background:none;color:var(--bad);font-size:20px;padding:0 8px;line-height:1}
+ .bar{height:8px;background:#e5e8f0;border-radius:4px;overflow:hidden;margin-top:8px}
+ .bar>div{height:100%;width:0;background:var(--acc)}
+ .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+ .tag{font-size:11px;background:#eef;border-radius:4px;padding:1px 6px}
+</style>
+</head>
+<body>
+<main>
+<h1>Song Lyrics Collector</h1>
+<div class="warn"><b>Copyright note:</b> The web search finds <b>public-domain</b> texts on Wikisource (mostly older hymns). For modern worship songs, use "Add your own songs" below with lyrics you are licensed to copy (e.g. CCLI SongSelect). Always check each result is actually a song before saving.</div>
+
+<div class="card">
+ <h3 style="margin-top:0">1. Search public-domain songs</h3>
+ <div class="grid">
+  <div><label>Keywords / title (comma separated)</label><input type="text" id="q" placeholder="e.g. amazing grace, holy holy holy"></div>
+  <div><label>Song language</label><select id="lang"></select></div>
+  <div><label>Number of songs to find</label><input type="number" id="num" value="25" min="1" max="500"></div>
+  <div><label>Minimum lines of lyrics</label><input type="number" id="minLines" value="4" min="1"></div>
+  <div><label>Maximum lines of lyrics</label><input type="number" id="maxLines" value="80" min="1"></div>
+  <div><label>Search type</label>
+   <select id="mode"><option value="title">Title/text match</option><option value="text">Full-text match</option></select></div>
+ </div>
+ <label style="margin-top:10px">Song types (select several)</label>
+ <div class="chips" id="genres"></div>
+ <div class="row"><button id="searchBtn">Search</button><span class="note" id="searchMsg"></span></div>
+</div>
+
+<div class="card">
+ <h3 style="margin-top:0">2. Add your own songs</h3>
+ <div class="grid">
+  <div><label>Song title</label><input type="text" id="ownTitle"></div>
+  <div><label>Language of these songs</label><select id="ownLang"></select></div>
+  <div><label>Import .txt files (many allowed)</label><input type="file" id="ownFiles" accept=".txt" multiple></div>
+ </div>
+ <label style="margin-top:8px">Lyrics</label>
+ <textarea id="ownLyrics" placeholder="Paste lyrics here; blank line between slides"></textarea>
+ <div class="row" style="margin-top:8px"><button class="sec" id="addOwn">Add to list</button></div>
+</div>
+
+<div class="card">
+ <div class="row" style="justify-content:space-between">
+  <h3 style="margin:0">3. Review list <span class="tag" id="count">0</span></h3>
+  <div class="row">
+   <input type="text" id="filter" placeholder="Filter list…" style="width:160px">
+   <button class="sec" id="clearBtn">Clear all</button>
+  </div>
+ </div>
+ <p class="note">Click × to remove a title you do not want.</p>
+ <ul id="list"></ul>
+ <div class="row" style="margin-top:12px">
+  <label style="display:inline;font-weight:400"><input type="checkbox" id="firstLine" checked> Add first lyric line to file name</label>
+  <label style="display:inline;font-weight:400"><input type="checkbox" id="titleInFile" checked> Put title at top of file</label>
+  <label style="display:inline;font-weight:400"><input type="checkbox" id="byLang"> Sort into folders by language</label>
+ </div>
+ <div class="row" style="margin-top:10px"><button id="saveBtn" disabled>Save all as ZIP</button><span class="note" id="saveMsg"></span></div>
+ <div class="bar"><div id="prog"></div></div>
+</div>
+
+<div class="card">
+ <h3 style="margin-top:0">Importing into EasyWorship</h3>
+ <p class="note">A web page cannot safely edit EasyWorship's database. Unzip the download into a folder, close EasyWorship, then run the import script with <code>-d "C:\folder"</code>. The script uses the file name as the song title, so untick "first lyric line" for shorter titles.</p>
+</div>
+</main>
+
+<script>
+const GENRES={"Hymns":"hymn","Worship":"worship","Praise":"praise","Gospel":"gospel","Christmas carols":"carol","Psalms":"psalm","Spirituals":"spiritual","Easter":"easter","Communion":"communion"};
+let songs=[]; let nextId=1;
+const $=id=>document.getElementById(id);
+// Wikisource edition per language; "mul" = the multilingual wikisource.org (thin coverage)
+const LANGS={"English":"en","Spanish":"es","French":"fr","Portuguese":"pt","German":"de","Italian":"it","Dutch":"nl","Swedish":"sv",
+ "Yoruba":"mul","Igbo":"mul","Hausa":"mul","Twi / Akan":"mul","Nigerian Pidgin":"mul","Swahili":"mul","Other":"mul"};
+const langOpts=Object.keys(LANGS).map(n=>`<option>${n}</option>`).join("");
+$("lang").innerHTML=langOpts;$("ownLang").innerHTML=langOpts;
+$("genres").innerHTML=Object.keys(GENRES).map(g=>`<label><input type="checkbox" value="${g}">${g}</label>`).join("");
+
+function render(){
+ const f=$("filter").value.toLowerCase();
+ $("list").innerHTML=songs.filter(s=>(s.title+" "+(s.langName||"")).toLowerCase().includes(f)).map(s=>
+  `<li><span class="t">${esc(s.title)} <span class="tag">${esc(s.langName||"")}</span> <span class="src">${s.src}</span></span><button class="sec v" onclick="toggleView(${s.id})">${s.open?"Hide":"View lyrics"}</button><button class="x" title="Remove" onclick="removeSong(${s.id})">&times;</button>${s.open?`<pre class="lyr">${esc(s.view||"Loading…")}</pre>`:""}</li>`).join("");
+ $("count").textContent=songs.length;
+ $("saveBtn").disabled=!songs.length;
+}
+function esc(s){return s.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
+async function toggleView(id){
+ const s=songs.find(x=>x.id===id);if(!s)return;
+ s.open=!s.open;render();
+ if(s.open&&!s.view){
+  try{s.text=await fetchText(s);s.view=s.text||"(No lyrics text found for this title.)"}
+  catch(e){s.view="Could not load: "+e.message}
+  render();
+ }
+}
+function removeSong(id){songs=songs.filter(s=>s.id!==id);render()}
+function addSong(o){
+ if(songs.some(s=>s.title.toLowerCase()===o.title.toLowerCase()&&s.src===o.src))return false;
+ songs.push({id:nextId++,...o});return true;
+}
+$("filter").oninput=render;
+$("clearBtn").onclick=()=>{if(confirm("Remove all songs from the list?")){songs=[];render()}};
+
+async function api(lang,params){
+ const host=lang==="mul"?"wikisource.org":lang+".wikisource.org";
+ const u=new URL(`https://${host}/w/api.php`);
+ Object.entries({format:"json",origin:"*",...params}).forEach(([k,v])=>u.searchParams.set(k,v));
+ const r=await fetch(u);if(!r.ok)throw new Error("HTTP "+r.status);return r.json();
+}
+
+$("searchBtn").onclick=async()=>{
+ const langName=$("lang").value,lang=LANGS[langName],num=+$("num").value||25,mode=$("mode").value;
+ const terms=$("q").value.split(",").map(s=>s.trim()).filter(Boolean);
+ const gs=[...document.querySelectorAll("#genres input:checked")].map(c=>GENRES[c.value]);
+ const queries=[];
+ if(!terms.length&&!gs.length){$("searchMsg").textContent="Enter a keyword or pick a type.";return}
+ if(!terms.length)gs.forEach(g=>queries.push(g));
+ else terms.forEach(t=>{ if(gs.length)gs.forEach(g=>queries.push(t+" "+g)); queries.push(t)});
+ $("searchBtn").disabled=true;let added=0;
+ try{
+  for(const q of queries){
+   if(added>=num)break;
+   $("searchMsg").textContent=`Searching "${q}"…`;
+   const d=await api(lang,{action:"query",list:"search",srsearch:(mode==="title"?"intitle:":"")+q,srnamespace:0,srlimit:Math.min(50,num*2)});
+   for(const h of (d.query?.search||[])){
+    if(added>=num)break;
+    if(addSong({title:h.title,src:lang+".wikisource",lang,langName,page:h.title}))added++;
+   }
+  }
+  $("searchMsg").textContent=added?`Added ${added} titles. Remove any you don't want.`:(lang==="mul"?"No public-domain results for this language. Use 'Add your own songs' and tag the language.":"No new results. Try other keywords.");
+ }catch(e){$("searchMsg").textContent="Search failed: "+e.message+" (check internet connection)"}
+ $("searchBtn").disabled=false;render();
+};
+
+$("addOwn").onclick=()=>{
+ const t=$("ownTitle").value.trim(),l=$("ownLyrics").value.trim();
+ if(!t||!l){alert("Enter both a title and lyrics.");return}
+ addSong({title:t,src:"own",langName:$("ownLang").value,text:l});$("ownTitle").value=$("ownLyrics").value="";render();
+};
+$("ownFiles").onchange=async e=>{
+ for(const f of e.target.files){
+  addSong({title:f.name.replace(/\.txt$/i,""),src:"file",langName:$("ownLang").value,text:(await f.text()).trim()});
+ }
+ e.target.value="";render();
+};
+
+function clean(t){
+ return t.replace(/\r/g,"").replace(/^=+\s*(.*?)\s*=+$/gm,"").replace(/\[\d+\]/g,"")
+  .replace(/[ \t]+$/gm,"").replace(/\n{3,}/g,"\n\n").trim();
+}
+async function fetchText(s){
+ if(s.text)return s.text;
+ const d=await api(s.lang,{action:"query",prop:"extracts",explaintext:1,redirects:1,titles:s.page});
+ const p=Object.values(d.query?.pages||{})[0];
+ return clean(p?.extract||"");
+}
+function safeName(n){return n.replace(/[\\\/:*?"<>|#&'()%\[\]{}]/g," ").replace(/\s+/g," ").trim().slice(0,120)}
+
+$("saveBtn").onclick=async()=>{
+ const minL=+$("minLines").value||1,maxL=+$("maxLines").value||9999;
+ const byLang=$("byLang").checked;
+ const zip=new JSZip(),used=new Set();let ok=0,skipped=[];
+ $("saveBtn").disabled=true;
+ for(let i=0;i<songs.length;i++){
+  const s=songs[i];$("saveMsg").textContent=`Fetching ${i+1}/${songs.length}: ${s.title}`;
+  $("prog").style.width=((i+1)/songs.length*100)+"%";
+  try{
+   let text=await fetchText(s);
+   const lines=text.split("\n").filter(x=>x.trim());
+   if(s.src.endsWith("wikisource")&&(lines.length<minL||lines.length>maxL)){skipped.push(s.title+" (length)");continue}
+   if(!lines.length){skipped.push(s.title+" (empty)");continue}
+   let name=s.title;
+   if($("firstLine").checked){const fl=lines.find(l=>l.trim().toLowerCase()!==s.title.toLowerCase())||"";if(fl)name+=" - "+fl.slice(0,40)}
+   name=safeName(name)||"Song "+(i+1);
+   let fn=name,n=2;while(used.has(fn.toLowerCase()))fn=name+" "+n++;used.add(fn.toLowerCase());
+   (byLang&&s.langName?zip.folder(safeName(s.langName)):zip).file(fn+".txt",($("titleInFile").checked?s.title+"\n\n":"")+text+"\n");ok++;
+  }catch(e){skipped.push(s.title+" (error)")}
+ }
+ if(skipped.length)zip.file("_skipped.txt",skipped.join("\n"));
+ if(!ok){$("saveMsg").textContent="Nothing to save. Skipped: "+skipped.length;$("saveBtn").disabled=false;return}
+ const blob=await zip.generateAsync({type:"blob"});
+ const a=document.createElement("a");a.href=URL.createObjectURL(blob);
+ a.download="songs-"+new Date().toISOString().slice(0,10)+".zip";a.click();
+ $("saveMsg").textContent=`Saved ${ok} songs${skipped.length?`, skipped ${skipped.length} (listed in _skipped.txt)`:""}.`;
+ $("saveBtn").disabled=false;
+};
+render();
+</script>
+</body>
+</html>
